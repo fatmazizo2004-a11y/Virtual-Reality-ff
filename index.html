@@ -71,6 +71,14 @@
       align-items: center; color: #fff; font: 14px sans-serif; }
     #cardboard button { padding: 10px 14px; border: 0; border-radius: 10px; background: #ffffffe6; color: #22223A; }
     #cardboard [hidden] { display: none; }
+    #rotate { display: none; position: fixed; inset: 0; z-index: 15; background: #0F1830; color: #fff;
+      align-items: center; justify-content: center; text-align: center; padding: 24px; font: 20px sans-serif; }
+    body.vr #cardboard { display: none; }
+    body.vr.show #cardboard { display: flex; }
+    @media (orientation: portrait) {
+      body.vr #rotate { display: flex; }
+      body.vr #cardboard { display: flex; }
+    }
   </style>
 </head>
 <body>
@@ -210,10 +218,10 @@
 
     <!-- Player -->
     <a-entity id="rig" room-move>
-      <a-camera id="cam" position="0 1.6 0.4" look-controls wasd-controls="acceleration: 18">
-        <a-entity id="gaze" visible="false" position="0 0 -0.8"
+      <a-camera id="cam" position="0 1.6 0.4" look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18">
+        <a-entity id="gaze" visible="false" position="0 0 -2"
           cursor="fuse: true; fuseTimeout: 1200" raycaster="objects: .spot, .btn"
-          geometry="primitive: ring; radiusInner: 0.008; radiusOuter: 0.014"
+          geometry="primitive: ring; radiusInner: 0.02; radiusOuter: 0.035"
           material="color: #FFFFFF; shader: flat"
           animation__fuse="property: scale; from: 1 1 1; to: 0.3 0.3 0.3; dur: 1200; startEvents: fusing"
           animation__reset="property: scale; to: 1 1 1; dur: 100; startEvents: mouseleave, click"></a-entity>
@@ -306,6 +314,8 @@
     <span></span><button data-k="up" aria-label="Forward">▲</button><span></span>
     <button data-k="left" aria-label="Left">◀</button><button data-k="down" aria-label="Back">▼</button><button data-k="right" aria-label="Right">▶</button>
   </div>
+  <div id="rotate">Turn on auto-rotate, then hold the phone sideways</div>
+
   <div id="cardboard">
     <button id="enter">Enter VR</button>
     <button id="recenter" hidden>Recenter</button>
@@ -351,11 +361,14 @@
           offset = heading - euler.setFromQuaternion(raw, 'YXZ').y;
           $('status').textContent = '';
         }
-        view.object3D.quaternion.setFromAxisAngle(Y, offset).multiply(raw);
+        turn.setFromAxisAngle(Y, offset).multiply(raw);
+        view.object3D.quaternion.slerp(turn, 0.5);
       }
 
       function mode(on) {
         active = on;
+        document.body.classList.toggle('vr', on);
+        document.body.classList.remove('show');
         view.setAttribute('look-controls', 'enabled', !on);
         view.setAttribute('wasd-controls', 'enabled', !on);
         $('enter').hidden = on; $('exit').hidden = !on; $('recenter').hidden = !on;
@@ -385,6 +398,13 @@
           await screen.orientation.lock('landscape');
         } catch (e) { /* not supported on every phone */ }
       };
+      let timer;
+      scene.canvas.addEventListener('pointerdown', () => {
+        document.body.classList.add('show');
+        clearTimeout(timer);
+        timer = setTimeout(() => document.body.classList.remove('show'), 4000);
+      });
+      window.addEventListener('orientationchange', () => { offset = null; });
       $('recenter').onclick = () => { offset = null; };
       $('exit').onclick = () => {
         window.removeEventListener('deviceorientation', orientation);
