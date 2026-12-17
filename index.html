@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interactive Interior Design</title>
+  <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+  <script>
+    AFRAME.registerComponent('room-move', {
+      init: function () {
+        this.keys = {}; this.stick = { x: 0, y: 0 }; this.dir = new THREE.Vector3();
+        const scene = this.el.sceneEl;
+
+        // Touch buttons: move while pressed
+        document.querySelectorAll('#pad button').forEach(b => {
+          const set = v => () => this.keys[b.dataset.k] = v;
+          b.addEventListener('pointerdown', set(true));
+          ['pointerup', 'pointerleave', 'pointercancel'].forEach(e => b.addEventListener(e, set(false)));
+        });
+
+        // Thumbstick on VR headsets
+        document.querySelectorAll('[laser-hand]').forEach(h =>
+          h.addEventListener('thumbstickmoved', e => this.stick = { x: e.detail.x, y: e.detail.y }));
+
+        // Gaze teleport on the circles
+        document.querySelectorAll('.spot').forEach(spot =>
+          spot.addEventListener('click', () => {
+            if (!scene.is('vr-mode') && !scene.is('cardboard')) return;
+            const cam = document.querySelector('#cam').object3D.position;
+            const t = spot.object3D.position;
+            this.el.object3D.position.set(t.x - cam.x, 0, t.z - cam.z);
+          }));
+
+        const toggle = vr => {
+          document.querySelector('#pad').style.display = vr ? 'none' : 'grid';
+          document.querySelector('#gaze').setAttribute('visible', vr);
+          document.querySelector('#spots').setAttribute('visible', vr);
+        };
+        ['enter-vr', 'enter-cardboard'].forEach(n => scene.addEventListener(n, () => toggle(true)));
+        ['exit-vr', 'exit-cardboard'].forEach(n => scene.addEventListener(n, () => toggle(false)));
+      },
+      tick: function (time, delta) {
+        const cam = document.querySelector('#cam').object3D;
+        const rig = this.el.object3D.position;
+        let f = (this.keys.up ? 1 : 0) - (this.keys.down ? 1 : 0) - this.stick.y;
+        let r = (this.keys.right ? 1 : 0) - (this.keys.left ? 1 : 0) + this.stick.x;
+        cam.getWorldDirection(this.dir); this.dir.y = 0; this.dir.normalize();
+        const step = 1.8 * Math.min(delta, 50) / 1000;
+        rig.x += (-this.dir.x * f + this.dir.z * r) * step;
+        rig.z += (-this.dir.z * f - this.dir.x * r) * step;
+        // Keep the player inside the room
+        rig.x = THREE.MathUtils.clamp(rig.x + cam.position.x, -2.7, 2.7) - cam.position.x;
+        rig.z = THREE.MathUtils.clamp(rig.z + cam.position.z, -4.7, 0.7) - cam.position.z;
+      }
+    });
+  </script>
+  <style>
+    #pad { position: fixed; left: 16px; bottom: 24px; z-index: 10; display: grid;
+      grid-template-columns: repeat(3, 60px); grid-auto-rows: 60px; gap: 6px; }
+    #pad button { font-size: 24px; border: 0; border-radius: 14px; background: #ffffffcc;
+      touch-action: none; user-select: none; -webkit-user-select: none; }
+    #panel { position: fixed; top: 12px; right: 12px; z-index: 10; width: 190px; padding: 10px;
+      max-height: 75%; overflow: auto; border-radius: 14px; background: #ffffffe6; color: #22223A;
+      font: 14px sans-serif; }
+    #panel summary { font-weight: bold; cursor: pointer; }
+    #panel p { margin: 8px 0 4px; }
+    #panel button { width: 100%; margin-top: 8px; padding: 8px; border: 0; border-radius: 8px;
+      background: #22223A; color: #fff; cursor: pointer; }
+    #panel .dot { width: 32px; height: 32px; margin: 0 6px 0 0; border-radius: 50%; }
+    #cardboard { position: fixed; top: 12px; left: 12px; z-index: 20; display: flex; gap: 8px;
+      align-items: center; color: #fff; font: 14px sans-serif; }
+    #cardboard button { padding: 10px 14px; border: 0; border-radius: 10px; background: #ffffffe6; color: #22223A; }
+    #cardboard [hidden] { display: none; }
+  </style>
+</head>
+<body>
+  <a-scene vr-mode-ui="enabled: false" background="color: #0F1830">
+
+    <!-- Lighting -->
+    <a-entity light="type: ambient; color: #B9C2E0; intensity: 1.4"></a-entity>
+    <a-entity light="type: directional; color: #9DB4FF; intensity: 0.5" position="-2 3 1"></a-entity>
+
+    <!-- Floor, ceiling and walls -->
+    <a-box position="0 -0.05 -2" width="6" height="0.1" depth="6" color="#8A5A3B"></a-box>
+    <a-box position="0 3.05 -2" width="6" height="0.1" depth="6" color="#D9D4E3"></a-box>
+    <a-box class="back" position="0 1.5 -5.05" width="6" height="3" depth="0.1" color="#31466B"></a-box>
+    <a-box class="wall" position="0 1.5 1.05" width="6" height="3" depth="0.1" color="#8E9BBE"></a-box>
+    <a-box class="wall" position="-3.05 1.5 -2" width="0.1" height="3" depth="6" color="#8E9BBE"></a-box>
+    <a-box class="wall" position="3.05 1.5 -2" width="0.1" height="3" depth="6" color="#8E9BBE"></a-box>
+
+    <!-- Rug -->
+    <a-cylinder position="0.2 0.01 -2.4" radius="1.3" height="0.02" color="#D9A441"></a-cylinder>
+    <a-cylinder position="0.2 0.02 -2.4" radius="1" height="0.02" color="#EFE3C8"></a-cylinder>
+
+    <!-- Bed -->
+    <a-entity id="bed" position="1.3 0 -3.8">
+      <a-box position="0 0.2 0" width="2" height="0.4" depth="2.4" color="#4A2E22"></a-box>
+      <a-box position="0 0.5 0" width="1.9" height="0.22" depth="2.3" color="#F4F1EC"></a-box>
+      <a-box id="cover" position="0 0.63 0.4" width="1.95" height="0.1" depth="1.5" color="#B8475A"></a-box>
+      <a-box position="0 0.8 -1.16" width="2.1" height="1.2" depth="0.1" color="#4A2E22"></a-box>
+      <a-box position="-0.45 0.68 -0.8" rotation="12 0 0" width="0.7" height="0.16" depth="0.45" color="#FFFFFF"></a-box>
+      <a-box position="0.45 0.68 -0.8" rotation="12 0 0" width="0.7" height="0.16" depth="0.45" color="#FFFFFF"></a-box>
+    </a-entity>
+
+    <!-- Nightstand and lamp -->
+    <a-entity id="nightstand" position="-0.15 0 -4.65">
+      <a-box position="0 0.3 0" width="0.6" height="0.6" depth="0.5" color="#6B4330"></a-box>
+      <a-sphere position="0 0.38 0.27" radius="0.035" color="#D9A441"></a-sphere>
+      <a-cylinder position="0 0.75 0" radius="0.04" height="0.3" color="#D9A441"></a-cylinder>
+      <a-cone position="0 1 0" radius-bottom="0.25" radius-top="0.14" height="0.28"
+              material="color: #FFD89A; emissive: #FFB95C; emissiveIntensity: 0.7"></a-cone>
+      <a-entity position="0 1 0.25" light="type: point; color: #FFB45E; intensity: 4; distance: 6"></a-entity>
+    </a-entity>
+
+    <!-- Wardrobe -->
+    <a-entity id="wardrobe" position="-2.1 0 -4.65">
+      <a-box position="0 1.1 0" width="1.5" height="2.2" depth="0.6" color="#6B4330"></a-box>
+      <a-box position="0 1.1 0.31" width="0.03" height="2.1" depth="0.02" color="#2E1B12"></a-box>
+      <a-sphere position="-0.12 1.1 0.34" radius="0.04" color="#D9A441"></a-sphere>
+      <a-sphere position="0.12 1.1 0.34" radius="0.04" color="#D9A441"></a-sphere>
+    </a-entity>
+
+    <!-- Painting above the bed -->
+    <a-box position="1.3 2.1 -4.98" width="1.4" height="0.85" depth="0.05" color="#D9A441"></a-box>
+    <a-plane position="1.3 2.1 -4.95" width="1.25" height="0.7" color="#EFE3C8"></a-plane>
+    <a-circle position="1.55 2.2 -4.94" radius="0.14" color="#E0704F"></a-circle>
+    <a-triangle position="1.1 2 -4.93" scale="0.7 0.45 1" color="#3F6B5A"></a-triangle>
+
+    <!-- Window and curtains on the left wall -->
+    <a-entity position="-2.98 1.7 -2.2" rotation="0 90 0">
+      <a-plane width="1.6" height="1.2" material="color: #16244A; shader: flat"></a-plane>
+      <a-circle position="0.4 0.3 0.01" radius="0.15" material="color: #FFF4C2; shader: flat"></a-circle>
+      <a-box position="0 0 0.02" width="0.05" height="1.2" depth="0.03" color="#F4F1EC"></a-box>
+      <a-box position="0 0.62 0.02" width="1.7" height="0.06" depth="0.06" color="#F4F1EC"></a-box>
+      <a-box position="0 -0.62 0.02" width="1.7" height="0.06" depth="0.12" color="#F4F1EC"></a-box>
+      <a-box position="-0.95 -0.15 0.08" width="0.35" height="1.8" depth="0.08" color="#B8475A"></a-box>
+      <a-box position="0.95 -0.15 0.08" width="0.35" height="1.8" depth="0.08" color="#B8475A"></a-box>
+    </a-entity>
+
+    <!-- Desk under the window -->
+    <a-entity id="desk" position="-2.6 0 -2.2">
+      <a-box position="0 0.75 0" width="0.7" height="0.06" depth="1.3" color="#C8955F"></a-box>
+      <a-box position="0 0.36 -0.6" width="0.65" height="0.72" depth="0.05" color="#4A2E22"></a-box>
+      <a-box position="0 0.36 0.6" width="0.65" height="0.72" depth="0.05" color="#4A2E22"></a-box>
+      <a-box position="-0.15 0.95 0" width="0.04" height="0.32" depth="0.5" color="#1D1D24"></a-box>
+      <a-box position="0.1 0.79 0" width="0.2" height="0.02" depth="0.45" color="#DADDE5"></a-box>
+      <a-cylinder position="0.1 0.84 0.4" radius="0.05" height="0.12" color="#B8475A"></a-cylinder>
+    </a-entity>
+
+    <!-- Chair (parent entity, moves as one unit) -->
+    <a-entity id="chair" position="-1.95 0 -2.2">
+      <a-cylinder class="chairColor" position="0 0.48 0" radius="0.28" height="0.08" color="#3F6B5A"></a-cylinder>
+      <a-cylinder position="0 0.22 0" radius="0.05" height="0.45" color="#222222"></a-cylinder>
+      <a-box class="chairColor" position="0.26 0.82 0" width="0.07" height="0.55" depth="0.45" color="#3F6B5A"></a-box>
+    </a-entity>
+
+    <!-- Bookshelf on the right wall -->
+    <a-entity position="2.86 1.6 -2.3">
+      <a-box position="0 0 0" width="0.28" height="0.05" depth="1.4" color="#4A2E22"></a-box>
+      <a-box position="0 0.21 -0.5" width="0.2" height="0.36" depth="0.09" color="#E0704F"></a-box>
+      <a-box position="0 0.18 -0.39" width="0.2" height="0.3" depth="0.09" color="#D9A441"></a-box>
+      <a-box position="0 0.23 -0.28" width="0.2" height="0.4" depth="0.09" color="#3F6B5A"></a-box>
+      <a-sphere position="0 0.14 0.4" radius="0.11" color="#EFE3C8"></a-sphere>
+    </a-entity>
+
+    <!-- Plant -->
+    <a-entity position="2.55 0 -1">
+      <a-cylinder position="0 0.22 0" radius="0.22" height="0.44" color="#C4673F"></a-cylinder>
+      <a-sphere position="0 0.75 0" radius="0.33" color="#3F7A52"></a-sphere>
+      <a-sphere position="0.1 1.1 0" radius="0.24" color="#4C9163"></a-sphere>
+    </a-entity>
+
+    <!-- Door behind the camera -->
+    <a-box position="1.5 1.1 0.97" width="1" height="2.2" depth="0.05" color="#6B4330"></a-box>
+    <a-sphere position="1.15 1.05 0.9" radius="0.05" color="#D9A441"></a-sphere>
+
+    <!-- Teleport circles (visible in VR only) -->
+    <a-entity id="spots" visible="false">
+      <a-circle class="spot" position="0 0.05 0.3" rotation="-90 0 0" radius="0.22" material="color: #7FE7FF; shader: flat"></a-circle>
+      <a-circle class="spot" position="0 0.05 -1.6" rotation="-90 0 0" radius="0.22" material="color: #7FE7FF; shader: flat"></a-circle>
+      <a-circle class="spot" position="-1.2 0.05 -3.3" rotation="-90 0 0" radius="0.22" material="color: #7FE7FF; shader: flat"></a-circle>
+      <a-circle class="spot" position="1.8 0.05 -1.5" rotation="-90 0 0" radius="0.22" material="color: #7FE7FF; shader: flat"></a-circle>
+      <a-circle class="spot" position="-1.3 0.05 -0.7" rotation="-90 0 0" radius="0.22" material="color: #7FE7FF; shader: flat"></a-circle>
+    </a-entity>
+
+    <!-- VR control panel on the front wall -->
+    <a-entity id="vrpanel" visible="false" position="0 1.3 0.97" rotation="0 180 0">
+      <a-plane class="btn" data-a="seat" position="0 0.72 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Chair color" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+      <a-plane class="btn" data-a="wall" position="0 0.48 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Wall color" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+      <a-plane class="btn" data-a="cover" position="0 0.24 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Bed color" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+      <a-plane class="btn" data-a="bed" position="0 0 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Move bed" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+      <a-plane class="btn" data-a="desk" position="0 -0.24 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Move desk" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+      <a-plane class="btn" data-a="wardrobe" position="0 -0.48 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Move wardrobe" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+      <a-plane class="btn" data-a="reset" position="0 -0.72 0" width="0.9" height="0.2" color="#22223A">
+        <a-text value="Reset" align="center" width="1.8" position="0 0 0.01"></a-text>
+      </a-plane>
+    </a-entity>
+
+    <!-- Player -->
+    <a-entity id="rig" room-move>
+      <a-camera id="cam" position="0 1.6 0.4" look-controls wasd-controls="acceleration: 18">
+        <a-entity id="gaze" visible="false" position="0 0 -0.8"
+          cursor="fuse: true; fuseTimeout: 1200" raycaster="objects: .spot, .btn"
+          geometry="primitive: ring; radiusInner: 0.008; radiusOuter: 0.014"
+          material="color: #FFFFFF; shader: flat"
+          animation__fuse="property: scale; from: 1 1 1; to: 0.3 0.3 0.3; dur: 1200; startEvents: fusing"
+          animation__reset="property: scale; to: 1 1 1; dur: 100; startEvents: mouseleave, click"></a-entity>
+      </a-camera>
+      <a-entity laser-hand laser-controls="hand: left" raycaster="objects: .spot, .btn"></a-entity>
+      <a-entity laser-hand laser-controls="hand: right" raycaster="objects: .spot, .btn"></a-entity>
+    </a-entity>
+  </a-scene>
+
+  <details id="panel" open>
+    <summary>Interactive Interior Design</summary>
+    <p>Walls</p>
+    <div id="walls"></div>
+    <p>Bed cover</p>
+    <div id="covers"></div>
+    <p>Chair</p>
+    <div id="seats"></div>
+    <button data-a="bed">Move bed</button>
+    <button data-a="desk">Move desk</button>
+    <button data-a="wardrobe">Move wardrobe</button>
+    <button data-a="reset">Reset all</button>
+  </details>
+
+  <script>
+    // [side walls, back wall]; the first option is the original
+    const walls = [['#8E9BBE','#31466B'], ['#E8DCC8','#B5835A'], ['#A8BFA5','#3F6B5A'], ['#D9B8C4','#7A4E6B']];
+    const seats = ['#3F6B5A', '#C62828', '#1565C0', '#D9A441'];
+    const covers = ['#B8475A', '#3F6FA8', '#3F7A52', '#D9A441'];
+    // [position, rotation]; the first option is the original
+    const places = {
+      bed:  [['1.3 0 -3.8', '0 0 0'], ['1.76 0 -2.45', '0 -90 0']],
+      wardrobe: [['-2.1 0 -4.65', '0 0 0'], ['-2.65 0 -4.2', '0 90 0'], ['2.65 0 0.2', '0 -90 0']],
+      desk: [['-2.6 0 -2.2', '0 0 0'], ['-2.6 0 -0.4', '0 0 0'], ['-1.6 0 0.6', '0 90 0']]
+    };
+    const now = { wall: 0, cover: 0, seat: 0, bed: 0, desk: 0, wardrobe: 0 };
+    const all = q => document.querySelectorAll(q);
+
+    function show() {
+      all('.wall').forEach(w => w.setAttribute('color', walls[now.wall][0]));
+      all('.back').forEach(w => w.setAttribute('color', walls[now.wall][1]));
+      // the nightstand follows the bed (same order as the bed places)
+      const stand = [['-0.15 0 -4.65', '0 0 0'], ['2.72 0 -3.9', '0 -90 0']][now.bed];
+      document.querySelector('#nightstand').setAttribute('position', stand[0]);
+      document.querySelector('#nightstand').setAttribute('rotation', stand[1]);
+      document.querySelector('#cover').setAttribute('color', covers[now.cover]);
+      const seat = [['-1.95 0 -2.2', '0 0 0'], ['-1.95 0 -0.4', '0 0 0'], ['-1.6 0 -0.05', '0 90 0']][now.desk];
+      document.querySelector('#chair').setAttribute('position', seat[0]);
+      document.querySelector('#chair').setAttribute('rotation', seat[1]);
+      all('.chairColor').forEach(e => e.setAttribute('color', seats[now.seat]));
+      for (const id in places) {
+        const el = document.querySelector('#' + id);
+        el.setAttribute('position', places[id][now[id]][0]);
+        el.setAttribute('rotation', places[id][now[id]][1]);
+      }
+    }
+    function act(a) {
+      if (a === 'reset') {
+        Object.keys(now).forEach(k => now[k] = 0);
+        document.querySelector('#rig').setAttribute('position', '0 0 0');
+        document.querySelector('#cam').setAttribute('position', '0 1.6 0.4');
+      } else {
+        const list = a === 'wall' ? walls : a === 'cover' ? covers : a === 'seat' ? seats : places[a];
+        now[a] = (now[a] + 1) % list.length;
+      }
+      show();
+    }
+
+    // Color circles
+    [['#walls', 'wall', walls.map(w => w[1])], ['#covers', 'cover', covers], ['#seats', 'seat', seats]].forEach(([box, key, colors]) =>
+      colors.forEach((c, i) => {
+        const b = document.createElement('button');
+        b.className = 'dot'; b.style.background = c;
+        b.setAttribute('aria-label', key + ' color ' + (i + 1));
+        b.onclick = () => { now[key] = i; show(); };
+        document.querySelector(box).appendChild(b);
+      }));
+    all('#panel button[data-a]').forEach(b => b.onclick = () => act(b.dataset.a));
+
+    const scene = document.querySelector('a-scene');
+    all('.btn').forEach(b => b.addEventListener('click', () => { if (scene.is('vr-mode') || scene.is('cardboard')) act(b.dataset.a); }));
+    const vrMode = on => {
+      document.querySelector('#panel').style.display = on ? 'none' : 'block';
+      document.querySelector('#vrpanel').setAttribute('visible', on);
+    };
+    ['enter-vr', 'enter-cardboard'].forEach(n => scene.addEventListener(n, () => vrMode(true)));
+    ['exit-vr', 'exit-cardboard'].forEach(n => scene.addEventListener(n, () => vrMode(false)));
+  </script>
+
+  <div id="pad">
+    <span></span><button data-k="up" aria-label="Forward">▲</button><span></span>
+    <button data-k="left" aria-label="Left">◀</button><button data-k="down" aria-label="Back">▼</button><button data-k="right" aria-label="Right">▶</button>
+  </div>
+  <div id="cardboard">
+    <button id="enter">Enter VR</button>
+    <button id="recenter" hidden>Recenter</button>
+    <button id="exit" hidden>Exit VR</button>
+    <span id="status"></span>
+  </div>
+
+  <script>
+    function setupCardboard() {
+      const scene = document.querySelector('a-scene'), view = document.querySelector('#cam');
+      const $ = id => document.getElementById(id);
+      const T = AFRAME.THREE, renderer = scene.renderer;
+      const stereo = new T.StereoCamera();
+      stereo.eyeSep = 0.064; stereo.aspect = 0.5;
+      const original = renderer.render.bind(renderer), size = new T.Vector2();
+      const euler = new T.Euler(), turn = new T.Quaternion(), raw = new T.Quaternion();
+      const Y = new T.Vector3(0, 1, 0), Z = new T.Vector3(0, 0, 1);
+      const fix = new T.Quaternion(-Math.sqrt(0.5), 0, 0, Math.sqrt(0.5));
+      const rad = T.MathUtils.degToRad;
+      let active = false, offset = null, heading = 0, saved = null;
+
+      // Draw the scene twice, once for each eye
+      renderer.render = function (world, camera) {
+        if (!active || camera !== scene.camera) return original(world, camera);
+        camera.updateMatrixWorld(true); stereo.update(camera);
+        renderer.getSize(size);
+        const w = Math.floor(size.x / 2), h = size.y;
+        renderer.setScissorTest(true);
+        [[0, stereo.cameraL], [w, stereo.cameraR]].forEach(([x, eye]) => {
+          renderer.setViewport(x, 0, w, h); renderer.setScissor(x, 0, w, h);
+          original(world, eye);
+        });
+        renderer.setScissorTest(false); renderer.setViewport(0, 0, size.x, h);
+      };
+
+      // Head tracking from the phone sensors
+      function orientation(e) {
+        if (e.alpha == null || e.beta == null || e.gamma == null) return;
+        const angle = screen.orientation?.angle ?? window.orientation ?? 0;
+        euler.set(rad(e.beta), rad(e.alpha), -rad(e.gamma), 'YXZ');
+        raw.setFromEuler(euler).multiply(fix).multiply(turn.setFromAxisAngle(Z, -rad(angle)));
+        if (offset === null) {
+          offset = heading - euler.setFromQuaternion(raw, 'YXZ').y;
+          $('status').textContent = '';
+        }
+        view.object3D.quaternion.setFromAxisAngle(Y, offset).multiply(raw);
+      }
+
+      function mode(on) {
+        active = on;
+        view.setAttribute('look-controls', 'enabled', !on);
+        view.setAttribute('wasd-controls', 'enabled', !on);
+        $('enter').hidden = on; $('exit').hidden = !on; $('recenter').hidden = !on;
+        const vrButton = document.querySelector('.a-enter-vr');
+        if (vrButton) vrButton.style.display = on ? 'none' : '';
+        if (on) scene.addState('cardboard'); else scene.removeState('cardboard');
+        scene.emit(on ? 'enter-cardboard' : 'exit-cardboard');
+      }
+
+      $('enter').onclick = async () => {
+        if (!window.isSecureContext) { $('status').textContent = 'Open the page with https'; return; }
+        if (!window.DeviceOrientationEvent) { $('status').textContent = 'Orientation unavailable'; return; }
+        try {
+          if (window.DeviceOrientationEvent?.requestPermission &&
+              await DeviceOrientationEvent.requestPermission() !== 'granted') {
+            $('status').textContent = 'Sensor permission denied'; return;
+          }
+        } catch (e) { $('status').textContent = 'Sensor permission failed'; return; }
+        saved = view.object3D.quaternion.clone();
+        heading = euler.setFromQuaternion(saved, 'YXZ').y;
+        offset = null;
+        $('status').textContent = 'Waiting for sensors...';
+        mode(true);
+        window.addEventListener('deviceorientation', orientation);
+        try {
+          await document.documentElement.requestFullscreen();
+          await screen.orientation.lock('landscape');
+        } catch (e) { /* not supported on every phone */ }
+      };
+      $('recenter').onclick = () => { offset = null; };
+      $('exit').onclick = () => {
+        window.removeEventListener('deviceorientation', orientation);
+        mode(false);
+        view.object3D.quaternion.copy(saved);
+        $('status').textContent = '';
+        if (document.fullscreenElement) document.exitFullscreen();
+      };
+    }
+    const sceneEl = document.querySelector('a-scene');
+    if (sceneEl.hasLoaded) setupCardboard(); else sceneEl.addEventListener('loaded', setupCardboard);
+  </script>
+</body>
+</html>
